@@ -13,7 +13,11 @@ class HostTest {
                 var found = Scanner.Run(s, args[0], "quick", 0, (p,n) => {}, CancellationToken.None);
                 if (found.Count != 2) throw new Exception("Wrong count");
                 var letter = found.Single(x => x.Name == "Letter.txt");
-                string path = letter.Export(s, folder, CancellationToken.None);
+                string target = Destination.Choose(s, disks => folder,
+                    reason => { throw new Exception(reason); }, chosen => chosen == folder);
+                if (target != folder || Destination.Choose(s, disks => folder, reason => false, chosen => false) != null)
+                    throw new Exception("Image export confirmation failed.");
+                string path = letter.Export(s, target, CancellationToken.None);
                 if (File.ReadAllText(path) != "You recovered this letter with Reclaim.\r\n") throw new Exception("Letter");
                 var numbers = found.Single(x => x.Name == "Numbers.csv");
                 string csv = numbers.Export(s, folder, CancellationToken.None);
