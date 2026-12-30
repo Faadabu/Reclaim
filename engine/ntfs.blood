@@ -1,0 +1,192 @@
+namespace reclaim
+
+@derive(Copy)
+priv struct Volume {
+    base: u64
+    end: u64
+    cluster: u64
+    record: u64
+    mft: u64
+}
+
+priv fn volume(b: [u8], base: u64, end: u64) -> Option<Volume> {
+    if b.len < 512 || !tag(b, 3, "NTFS    ") || le(b, 510, 2) != 43605 { return .None }
+    let sector = le(b, 11, 2)
+    let spc = le(b, 13, 1)
+    if sector < 512 || sector > 4096 || (sector & (sector - 1)) != 0 { return .None }
+    if spc == 0 || spc > 128 || (spc & (spc - 1)) != 0 { return .None }
+    let cluster = sector * spc
+    let code = le(b, 64, 1)
+    let record = if code >= 240 && code <= 247 { 1u64 << (256 - code) } else { code * cluster }
+    if record < 512 || record > 65536 || (record & (record - 1)) != 0 { return .None }
+    let sectors = le(b, 40, 8)
+    if sectors == 0 || sectors > (end - base) / sector { return .None }
+    let limit = base + sectors * sector
+    let lcn = le(b, 48, 8)
+    if lcn == 0 || lcn >= (limit - base) / cluster { return .None }
+    let mft = base + lcn * cluster
+    if record > limit - mft { return .None }
+    .Some(Volume { base, end: limit, cluster, record, mft })
+}
+
+// NTFS replaces the last two bytes of each 512-byte stride on disk.
+// Reject a torn record before restoring those words in our private copy.
+priv fn restore(mut b: Vec<u8>) -> bool {
+    if !tag(b, 0, "FILE") { return false }
+    let p = le(b, 4, 2)
+    let n = le(b, 6, 2)
+    if p < 40 || n != 1 + b.len() / 512 || p + 2 * n > 510 || p + 2 * n > le(b, 20, 2) { return false }
+    for i in 1..n {
+        let t = 512 * i - 2
+        if le(b, t, 2) != le(b, p, 2) { return false }
+        let lo = b[p + i * 2]
+        let hi = b[p + i * 2 + 1]
+        b[t] = lo
+        b[t + 1] = hi
+    }
+    true
+}
+
+@derive(Copy)
+priv struct Extent { at: u64, count: u64 }
+
+priv struct Stream {
+    size: u64
+    spans: Vec<Extent>
+    inline: str
+}
+
+priv fn runs(a: [u8], v: Volume) -> Option<Stream> {
+    if a.len < 64 || le(a, 16, 8) != 0 { return .None }
+    let size = le(a, 48, 8)
+    let p = le(a, 32, 2)
+    if size == 0 || size > v.end - v.base || le(a, 56, 8) < size || p < 64 { return .None }
+    let spans: Vec<Extent> = []
+    let left = size
+    let lcn: u64 = 0
+    let clusters: u64 = 0
+    let capacity = (v.end - v.base) / v.cluster
+    while p < a.len {
+        let h = le(a, p, 1)
+        if h == 0 {
+            if left != 0 || clusters == 0 || clusters - 1 != le(a, 24, 8) { return .None }
+            return .Some(Stream { size, spans: move spans, inline: "" })
+        }
+        let width = h % 16
+        let delta = h / 16
+        p += 1
+        // Zero delta width denotes a sparse run. Never treat a hole as LCN 0.
+        if width == 0 || width > 7 || delta == 0 || delta > 7 || p + width + delta > a.len { return .None }
+        let n = le(a, p, width)
+        let d = le(a, p + width, delta)
+        let modulus = 1u64 << (delta * 8)
+        if d >= modulus / 2 {
+            if modulus - d > lcn { return .None }
+            lcn -= modulus - d
+        } else { lcn += d }
+        if n == 0 || lcn >= capacity || n > capacity - lcn || n > capacity - clusters { return .None }
+        clusters += n
+        let count = std.num.min(left, n * v.cluster)
+        if count > 0 { spans.push(Extent { at: v.base + lcn * v.cluster, count }) }
+        left -= count
+        p += width + delta
+    }
+    .None
+}
+
+priv fn resident(a: [u8]) -> Option<Vec<u8>> {
+    let pos = le(a, 20, 2)
+    let length = le(a, 16, 4)
+    if pos < 24 || length == 0 || pos + length > a.len { return .None }
+    .Some(a[pos..pos + length].to_vec())
+}
+
+priv struct File { name: str, stamp: u64, data: Stream }
+
+priv fn parse_file(b: [u8], v: Volume, root: bool) -> Option<File> {
+    let used = le(b, 24, 4)
+    let p = le(b, 20, 2)
+    let flags = le(b, 22, 2)
+    if (flags & 3) != (if root { 1 } else { 0 }) || le(b, 32, 8) != 0 || used > b.len || p < 42 { return .None }
+    let name = ""
+    let stamp: u64 = 0
+    let data: Option<Stream> = .None
+    while p + 4 <= used {
+        let kind = le(b, p, 4)
+        if kind == 4294967295 {
+            let .Some(s) = move data else { return .None }
+            if !root && name.is_empty() { return .None }
+            return .Some(File { name: move name, stamp, data: move s })
+        }
+        let len = le(b, p + 4, 4)
+        if len < 24 || p + len > used || len % 8 != 0 { return .None }
+        let a = b[p..p + len]
+        if kind == 48 && a[8] == 0 {
+            let .Some(f) = resident(a) else { return .None }
+            if f.len() < 66 { return .None }
+            let chars = le(f, 64, 1)
+            if chars * 2 + 66 > f.len() { return .None }
+            if name.is_empty() || f[65] != 2 {
+                let units: Vec<u16> = []
+                for i in 0..chars {
+                    let u = le(f, 66 + i * 2, 2)
+                    units.push(if u < 32 { 95u16 } else { u.to_u16() })
+                }
+                name = std.utf16.utf16_to_utf8_lossy(units)
+                stamp = le(f, 16, 8)
+            }
+        }
+        if kind == 128 && a[9] == 0 {
+            if data.is_some() || le(a, 12, 2) != 0 { return .None }
+            if a[8] == 1 {
+                data = runs(a, v)
+                if data.is_none() { return .None }
+            } else if a[8] == 0 && !root {
+                let .Some(payload) = resident(a) else { return .None }
+                data = .Some(Stream { size: payload.len(), spans: [], inline: std.enc.hex_str(payload) })
+            } else { return .None }
+        }
+        p += len
+    }
+    .None
+}
+
+priv fn report(f: File) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let map = ""
+    let label = "Unverified clusters"
+    if !f.data.inline.is_empty() {
+        map = "@${f.data.inline}"
+        label = "Resident data"
+    } else {
+        for r in f.data.spans { map.push("${r.at}:${r.count},") }
+    }
+    line("F\t${f.name}\t${f.data.size}\t${f.stamp}\t$label\t$map")?
+}
+
+priv fn quick(v: Volume) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let b = read_block(v.mft, v.record)?
+    if !restore(mut b) { return 5 }
+    let .Some(root) = parse_file(b, v, true) else { return 5 }
+    let done: u64 = 0
+    for span in root.data.spans {
+        if span.count % v.record != 0 { return 5 }
+        let pos: u64 = 0
+        while pos < span.count {
+            let count = std.num.min(1048576u64, span.count - pos)
+            let block = read_block(span.at + pos, count)?
+            for i in 0..(count / v.record) {
+                let k = i * v.record
+                if (le(block, k + 22, 2) & 3) == 0 && tag(block, k, "FILE") {
+                    let copy = block.slice(k, k + v.record)
+                    if restore(mut copy) {
+                        if parse_file(copy, v, false) is .Some(f) { report(f)? }
+                    }
+                }
+            }
+            pos += count
+            done += count
+            line("P\t$done\t${root.data.size}")?
+        }
+    }
+    0
+}
