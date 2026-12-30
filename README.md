@@ -1,6 +1,6 @@
 # Reclaim
 
-Portable file recovery for Windows 10 and 11 x64. **Experimental preview, version 0.1.0.**
+Portable file recovery for Windows 10 and 11 x64. **Experimental preview, version 0.1.1.**
 
 Reclaim uses a Blood engine to look for deleted NTFS records and recognizable file signatures. A Windows Forms desktop app supplies read-only blocks, previews candidates and exports selected copies. Everything runs locally. The app has no network dependency.
 
@@ -15,6 +15,8 @@ If files were just deleted, stop using the affected disk as much as possible. Do
 3. With the bundled demo, Quick scan should list **Letter.txt** and **Numbers.csv**. Select a row to preview it. Tick the boxes for the files you want.
 4. Click **Recover selected** and choose an existing folder. The demo letter starts with “You recovered this letter with Reclaim.” The CSV contains 24,000 numbers and their squares.
 5. For a live local drive, run the app as administrator, choose a drive letter and click **Use drive**. Check the selected source before scanning. Save to another physical disk. The app rejects destinations on the same disk for live volume scans.
+
+**If the preview shows bytes but nothing was saved**, check the destination. For example, the Desktop on C is on the source disk when scanning C. Connect a USB drive with its own drive letter, then click **Retry** and pick an existing folder on it. Your selection stays checked. A second partition on the same disk cannot be used. On success, the app displays the saved path. Binary previews show the bytes available to read and cannot establish file integrity.
 
 The portable executables are unsigned. Build from the source below if you prefer. The Actions build contains both programs. The separate demo download also includes the NTFS image. If Demo.img is missing, use Open image.
 
@@ -75,7 +77,7 @@ mcs -platform:x64 -target:winexe -r:System.Windows.Forms -r:System.Drawing -out:
 Use a clean build directory. Generate Demo.img using the Linux integration test above. Only include that disposable image in a package. Download the Windows workflow artifact from the same commit and verify its SHA-256 digest against the one shown by GitHub Actions.
 
 ```sh
-python3 scripts/package.py --artifact build/Reclaim-Windows-x64.zip Reclaim-0.1.0-Windows-x64.zip
+python3 scripts/package.py --artifact build/Reclaim-Windows-x64.zip Reclaim-0.1.1-Windows-x64.zip
 ```
 
 For a local build with both executables already in build, omit the artifact option. Packaging creates a new ZIP and verifies every archived file.

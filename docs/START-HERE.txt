@@ -1,4 +1,4 @@
-RECLAIM   /   Windows x64   /   0.1.0 preview
+RECLAIM   /   Windows x64   /   0.1.1 preview
 =============================================
 
 Try it without touching a live drive
@@ -20,6 +20,11 @@ If you have already lost files, avoid using the affected drive. Prefer an
 image of the drive. For live scanning, run Reclaim.exe as administrator
 from a separate trusted disk. Select a drive and click Use drive, then
 confirm the Selected line before you start. Save to another physical disk.
+
+If Reclaim asks for a different disk, connect a USB drive with a drive
+letter, click Retry and choose an existing folder on that drive. Keep the
+scan open. The confirmation appears after the disk check. A successful
+single-file recovery shows the full name and location of the new copy.
 
 The scan cannot restore overwritten or discarded bytes. Even a valid
 filename can point to unrelated content. Avoid opening untrusted files.
