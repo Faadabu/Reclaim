@@ -10,7 +10,7 @@ namespace Reclaim {
     sealed class Candidate {
         public string Name, Evidence, Modified;
         public long Size, Volume = -1;
-        public bool Chosen;
+        public bool Chosen = false;
         readonly List<Tuple<long,long>> spans = new List<Tuple<long,long>>();
         byte[] resident;
 
@@ -121,7 +121,11 @@ namespace Reclaim {
                     while ((line = p.StandardOutput.ReadLine()) != null) {
                         token.ThrowIfCancellationRequested();
                         var row = line.Split('\t');
-                        if (row[0] == "R") {
+                        if (row[0] == "H") {
+                            byte[] hello = Encoding.ASCII.GetBytes("RECLAIM");
+                            p.StandardInput.BaseStream.Write(hello, 0, hello.Length);
+                            p.StandardInput.BaseStream.Flush();
+                        } else if (row[0] == "R") {
                             long pos = long.Parse(row[1]);
                             int n = int.Parse(row[2]);
                             source.Read(pos, n, buf);

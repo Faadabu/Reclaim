@@ -29,12 +29,26 @@ priv fn tag(b: [u8], p: u64, s: str) -> bool {
     true
 }
 
+// Some .NET Framework stream writers send a UTF-8 byte order mark when
+// opening redirected stdin. Consume it only during a separate handshake.
+// Real disk bytes, including any BOM, must be left intact.
+priv fn handshake() -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+    line("H")?
+    let b = std.bytes.Bytes.new()
+    while b.len() < 10 {
+        if std.sys.Stdio.read_in(mut b)? == 0 { return false }
+        if b.len() == 7 && tag(b, 0, "RECLAIM") { return true }
+    }
+    b.len() == 10 && le(b, 0, 3) == 12565487 && tag(b, 3, "RECLAIM")
+}
+
 priv fn run() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     let a = std.os.args()
     if a.len() != 3 { return 2 }
     let size = std.num.parse_u64(a[1]) ?? 0
     let base = std.num.parse_u64(a[2]) ?? size
     if size > 9007199254740992 || base >= size || size - base < 512 { return 2 }
+    if !handshake()? { return 6 }
     if a[0] == "deep" || a[0] == "volumes" { return deep(base, size, a[0] == "volumes")? }
     if a[0] != "quick" { return 2 }
     let boot = read_block(base, 512)?

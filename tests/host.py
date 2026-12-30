@@ -2,14 +2,17 @@
 import subprocess
 
 
-def scan(exe, source, mode='quick', base=0, expected=0):
+def scan(exe, source, mode='quick', base=0, expected=0, bom=False):
     records = []
     with subprocess.Popen([exe, mode, str(len(source)), str(base)],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
             for row in proc.stdout:
                 op, *fields = row.decode().rstrip('\r\n').split('\t')
-                if op == 'R':
+                if op == 'H':
+                    proc.stdin.write((bytes.fromhex('efbbbf') if bom else b'') + b'RECLAIM')
+                    proc.stdin.flush()
+                elif op == 'R':
                     pos, n = map(int, fields)
                     assert 0 <= pos <= len(source) - n and 0 < n <= 1048576
                     proc.stdin.write(source[pos:pos+n])

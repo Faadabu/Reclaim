@@ -77,6 +77,7 @@ if __name__ == '__main__':
     exe = sys.argv[1]
     b, payload = fixture()
     rows = scan(exe, b)
+    assert rows == scan(exe, b, bom=True)
     assert [r[1] for r in rows] == ['Letter.txt', 'Numbers.csv']
     assert extract(b, rows[1]) == payload
     prefix = bytes(1048576)
