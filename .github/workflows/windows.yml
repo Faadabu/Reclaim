@@ -1,0 +1,39 @@
+name: Windows recovery tests
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download and verify Blood 0.0.28
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\blood.zip"
+          Invoke-WebRequest https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-windows-x86_64.zip -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne '096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b') { throw 'Archive mismatch' }
+          $dest = "$env:RUNNER_TEMP\blood"
+          Expand-Archive $zip $dest
+          $bin = (Get-ChildItem $dest -Filter blood.exe -Recurse | Select-Object -First 1).Directory
+          $bin.FullName >> $env:GITHUB_PATH
+          "BLOOD_STD_STORE=$($bin.Parent.FullName)\share\blood\std-store" >> $env:GITHUB_ENV
+      - name: Build and test against disposable images
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64
+          pwsh -NoProfile -File scripts\build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reclaim-Windows-x64
+          path: |
+            build/Reclaim.exe
+            build/Reclaim.Engine.exe
+            README.md
+            LICENSE
