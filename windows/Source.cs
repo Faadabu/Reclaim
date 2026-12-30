@@ -1,10 +1,17 @@
 using System;
 using System.ComponentModel;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
 namespace Reclaim {
+    sealed class SameDiskException : IOException {
+        public SameDiskException(string source, string root)
+            : base("The selected folder on " + root + " is on the same physical disk as " + source +
+                   " Writing there could overwrite deleted data. Choose a USB drive or another physical disk.") {}
+    }
+
     // No write operation is exposed by a source. Raw I/O is sector aligned.
     sealed class Source : IDisposable {
         public const int Chunk = 1048576;
@@ -66,6 +73,27 @@ namespace Reclaim {
             return BitConverter.ToUInt32(b, 8);
         }
 
+        // A drive letter alone cannot tell us whether two partitions share a disk.
+        // Probe again after Retry so a newly connected USB disk appears immediately.
+        public List<string> OtherDrives() {
+            var roots = new List<string>();
+            if (!Raw) return roots;
+            foreach (var drive in DriveInfo.GetDrives()) {
+                try {
+                    if (drive.DriveType != DriveType.Fixed && drive.DriveType != DriveType.Removable) continue;
+                    if (!drive.IsReady) continue;
+                    CheckDestination(drive.Name);
+                    if (drive.DriveType == DriveType.Removable) roots.Insert(0,drive.Name);
+                    else roots.Add(drive.Name);
+                } catch (IOException) {
+                    // Source disk, unavailable volume or unsupported layout.
+                } catch (Win32Exception) {
+                    // Windows could not verify the disk number.
+                } catch (UnauthorizedAccessException) {}
+            }
+            return roots;
+        }
+
         public void CheckDestination(string folder) {
             if (!Directory.Exists(folder)) throw new IOException("Choose an existing folder.");
             if (!Raw) return;
@@ -76,7 +104,8 @@ namespace Reclaim {
                 if ((dir.Attributes & FileAttributes.ReparsePoint) != 0)
                     throw new IOException("Choose a folder without junctions or mount points.");
             using (var dest = OpenVolume(root.Substring(0, 2).ToUpperInvariant(), 0)) {
-                if (SingleDisk(dest) == disk) throw new IOException("Save to a different physical disk.");
+                if (SingleDisk(dest) == disk)
+                    throw new SameDiskException(PathName, root);
             }
         }
 

@@ -104,6 +104,34 @@ namespace Reclaim {
         }
     }
 
+    static class Destination {
+        // Keep the current results and checked rows alive throughout a retry.
+        // Candidate.Export also checks the destination immediately before each write.
+        public static string Choose(Source source, Func<List<string>,string> browse,
+                                    Func<string,bool> retry, Func<string,bool> confirm) {
+            while (true) {
+                var disks = source.OtherDrives();
+                if (source.Raw && disks.Count == 0) {
+                    if (!retry("No separate local disk is available for " + source.PathName +
+                               "\r\n\r\nConnect a USB drive or external disk with a drive letter, then click Retry. " +
+                               "Another partition on the same disk cannot be used.")) return null;
+                    continue;
+                }
+                string folder = browse(disks);
+                if (String.IsNullOrEmpty(folder)) return null;
+                try {
+                    source.CheckDestination(folder);
+                } catch (Exception e) {
+                    if (!(e is IOException || e is System.ComponentModel.Win32Exception ||
+                          e is UnauthorizedAccessException || e is ArgumentException)) throw;
+                    if (!retry(folder + "\r\n\r\n" + e.Message + "\r\n\r\nClick Retry to choose another folder.")) return null;
+                    continue;
+                }
+                return confirm(folder) ? folder : null;
+            }
+        }
+    }
+
     static class Scanner {
         public static List<Candidate> Run(Source source, string engine, string mode, long offset,
                                           Action<int,int> progress, CancellationToken token) {
