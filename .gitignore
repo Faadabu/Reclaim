@@ -1,0 +1,13 @@
+.codex/
+.cache/
+.blood/
+build/
+out/
+*.img
+*.raw
+*.dd
+*.exe
+*.zip
+*.bundle
+__pycache__/
+recovered/
