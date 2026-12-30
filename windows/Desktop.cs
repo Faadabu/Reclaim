@@ -91,7 +91,7 @@ namespace Reclaim {
             var title=Put(new Label {Text="   Reclaim",Font=new Font("Segoe UI",21,FontStyle.Bold),
                 BackColor=ink,ForeColor=Color.White,TextAlign=ContentAlignment.MiddleLeft},0,0,1000,66);
             title.Anchor |= AnchorStyles.Right;
-            var badge=Put(new Label {Text="READ-ONLY SCAN     /     0.1   PREVIEW",BackColor=ink,
+            var badge=Put(new Label {Text="READ-ONLY SCAN     /     0.1.1   PREVIEW",BackColor=ink,
                 ForeColor=Color.FromArgb(128,228,211),Font=new Font("Segoe UI",9,FontStyle.Bold),
                 TextAlign=ContentAlignment.MiddleRight},694,20,280,26);
             badge.BringToFront(); badge.Anchor=AnchorStyles.Top|AnchorStyles.Right;
@@ -290,28 +290,65 @@ namespace Reclaim {
             } finally {cancel.Dispose(); cancel=null; Busy(false);}
         }
 
+        string BrowseDestination(List<string> disks) {
+            using(var dialog=new FolderBrowserDialog { ShowNewFolderButton=false }) {
+                if(source.Raw) {
+                    dialog.Description="Scanning " + source.PathName + "   /   Choose a folder on a separate disk.\r\n" +
+                        "Other drives detected: " + string.Join(", ", disks);
+                    dialog.SelectedPath=disks[0];
+                } else {
+                    dialog.Description="Choose an existing folder for the recovered copies.";
+                }
+                return dialog.ShowDialog(this)==DialogResult.OK ? dialog.SelectedPath : null;
+            }
+        }
+
+        bool RetryDestination(string reason) {
+            status.Text="Nothing saved. Your scan results and checked files are still available.";
+            return MessageBox.Show(this, reason+"\r\n\r\nYour selection will be kept.",
+                "Choose another destination", MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning)==DialogResult.Retry;
+        }
+
         async Task Export() {
             var chosen=rows.Where(x=>x.Chosen).ToList();
             if(chosen.Count==0 || cancel!=null) return;
-            using(var dialog=new FolderBrowserDialog {Description="Save copies to a different disk", ShowNewFolderButton=false}) {
-                if(dialog.ShowDialog()!=DialogResult.OK) return;
-                string folder=dialog.SelectedPath;
-                if(MessageBox.Show("Save "+chosen.Count+" selected files here?\r\n"+folder+
+            string folder;
+            string amount=chosen.Count==1 ? "1 file" : chosen.Count+" files";
+            try {
+                folder=Destination.Choose(source, BrowseDestination, RetryDestination, target=>
+                    MessageBox.Show(this,"Save "+amount+" to this folder?\r\n"+target+
                     "\r\n\r\nSelections hidden by filters are included. Inspect recovered files before opening.",
-                    "Recover copies",MessageBoxButtons.OKCancel)!=DialogResult.OK) return;
-                cancel=new CancellationTokenSource(); Busy(true); bar.Value=0;
-                int count=0;
-                try {
-                    foreach(var file in chosen) {
-                        status.Text="Recovering "+(count+1)+" of "+chosen.Count;
-                        await Task.Run(()=>file.Export(source,folder,cancel.Token));
-                        count++; bar.Value=count*100/chosen.Count;
-                    }
-                    status.Text="Saved "+count+" copies in "+folder;
-                } catch(Exception e) {
-                    status.Text="Saved "+count+" files. "+(cancel.IsCancellationRequested?"Cancelled.":e.Message);
-                } finally {cancel.Dispose(); cancel=null; Busy(false);}
+                    "Recover copies",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)==DialogResult.OK);
+            } catch(Exception e) {
+                status.Text="No files saved. Choose a different folder and try again.";
+                MessageBox.Show(this,e.Message,"Could not verify the destination",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                return;
             }
+            if(folder==null) {
+                status.Text="No files saved. Your selection is still checked.";
+                return;
+            }
+            cancel=new CancellationTokenSource(); Busy(true); bar.Value=0;
+            int count=0;
+            string last=null;
+            try {
+                foreach(var file in chosen) {
+                    status.Text="Recovering "+(count+1)+" of "+chosen.Count;
+                    last=await Task.Run(()=>file.Export(source,folder,cancel.Token));
+                    count++; bar.Value=count*100/chosen.Count;
+                }
+                string locationText=count==1 ? last : folder;
+                status.Text="Saved "+amount+"   /   "+locationText;
+                MessageBox.Show(this,"Saved "+amount+".\r\n\r\n"+locationText+
+                    "\r\n\r\nCheck the contents before using recovered files.",
+                    "Recovery complete",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            } catch(Exception e) {
+                string message=count==0 ? "No files saved." : "Saved "+count+" of "+chosen.Count+" in "+folder+".";
+                status.Text=message+" "+(cancel.IsCancellationRequested?"Cancelled.":e.Message);
+                if(!cancel.IsCancellationRequested)
+                    MessageBox.Show(this,message+"\r\n\r\n"+e.Message+"\r\n\r\nCheck the destination and retry. Your scan is still open.",
+                        "Recovery stopped",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            } finally {cancel.Dispose(); cancel=null; Busy(false);}
         }
     }
 }
