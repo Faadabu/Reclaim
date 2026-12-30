@@ -34,6 +34,13 @@ try {
     try {
         & .\build\HostTest.exe $engine $fixture
         Assert-ExitCode
+        $ui = Start-Process -FilePath .\build\Reclaim.exe -ArgumentList @('--test-image', ('"' + $fixture + '"')) -PassThru
+        if (-not $ui.WaitForExit(45000)) {
+            $ui.Kill()
+            throw 'Desktop smoke test timed out'
+        }
+        if ($ui.ExitCode -ne 0) { throw 'Desktop scan or preview failed' }
+        Write-Host 'Desktop start, image scan, selection and preview passed.'
     } finally { Remove-Item -LiteralPath $fixture }
     Write-Host "Reclaim built and engine tests passed in $bin"
 } finally { Pop-Location }

@@ -31,11 +31,28 @@ namespace Reclaim {
         static extern bool SetProcessDPIAware();
 
         [STAThread]
-        static void Main() {
+        static void Main(string[] args) {
             SetProcessDPIAware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new Desktop());
+            var window=new Desktop();
+            if(args.Length==2 && args[0]=="--test-image") {
+                // Test only an image. Never select or open a live device here.
+                window.Shown+=async delegate {
+                    Environment.ExitCode=1;
+                    window.SetSource(args[1],false);
+                    await window.Scan(0);
+                    if(window.results.Items.Count==2) {
+                        window.results.Items[0].Selected=true;
+                        window.results.Items[0].Checked=true;
+                        window.Preview();
+                        if(window.preview.Text.StartsWith("You recovered") && window.save.Enabled)
+                            Environment.ExitCode=0;
+                    }
+                    window.Close();
+                };
+            }
+            Application.Run(window);
         }
 
         T Put<T>(T c, int x, int y, int w, int h) where T : Control {
@@ -64,6 +81,13 @@ namespace Reclaim {
             ClientSize=new Size(1000,650);
             MinimumSize=Size;
             AutoScroll=true;
+            Shown+=delegate {
+                var area=Screen.FromControl(this).WorkingArea;
+                if(Width>area.Width || Height>area.Height) {
+                    MinimumSize=Size.Empty;
+                    Bounds=area;
+                }
+            };
             var title=Put(new Label {Text="   Reclaim",Font=new Font("Segoe UI",21,FontStyle.Bold),
                 BackColor=ink,ForeColor=Color.White,TextAlign=ContentAlignment.MiddleLeft},0,0,1000,66);
             title.Anchor |= AnchorStyles.Right;
@@ -84,7 +108,11 @@ namespace Reclaim {
                 using(var dialog=new OpenFileDialog { Filter="Disk images|*.img;*.dd;*.raw;*.bin|All files|*.*" })
                     if (dialog.ShowDialog()==DialogResult.OK) SetSource(dialog.FileName,false);
             });
-            demo=ActionButton("Try demo",369,106,110,false,delegate {SetSource(Path.Combine(home,"Demo.img"),false);});
+            demo=ActionButton("Try demo",369,106,110,false,delegate {
+                string example=Path.Combine(home,"Demo.img");
+                if(File.Exists(example)) SetSource(example,false);
+                else status.Text="Demo.img is missing. Use Open image or get the demo package.";
+            });
             Put(modes,530,110,200,34);
             modes.DropDownStyle=ComboBoxStyle.DropDownList;
             modes.Items.AddRange(new object[]{"Quick scan  /  NTFS","Deep scan  /  signatures","Find NTFS volumes"});
