@@ -1,0 +1,30 @@
+RECLAIM   /   Windows x64   /   0.1.0 preview
+=============================================
+
+Try it without touching a live drive
+-----------------------------------
+1. Extract the entire ZIP to a separate disk.
+2. Run Reclaim.exe. Keep Reclaim.Engine.exe beside it.
+3. Click Try demo, then Start scan.
+4. Select Letter.txt to read the preview. Tick its box.
+5. Click Recover selected and choose a folder. Open your copy.
+   It should say "You recovered this letter with Reclaim."
+
+Demo.img is a 32 MiB NTFS image containing two deleted files and one live
+file. The second deleted file is Numbers.csv. There is no need to mount
+or format the demo image.
+
+Real drives
+-----------
+If you have already lost files, avoid using the affected drive. Prefer an
+image of the drive. For live scanning, run Reclaim.exe as administrator
+from a separate trusted disk. Select a drive and click Use drive, then
+confirm the Selected line before you start. Save to another physical disk.
+
+The scan cannot restore overwritten or discarded bytes. Even a valid
+filename can point to unrelated content. Avoid opening untrusted files.
+See README.md for limitations and instructions. The build is unsigned.
+
+Source and issues
+-----------------
+https://github.com/Faadabu/Reclaim

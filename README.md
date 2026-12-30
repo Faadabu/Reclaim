@@ -70,6 +70,16 @@ scripts/cross.sh
 mcs -platform:x64 -target:winexe -r:System.Windows.Forms -r:System.Drawing -out:build/Reclaim.exe windows/*.cs
 ```
 
+## Package a demo
+
+Use a clean build directory. Generate Demo.img using the Linux integration test above. Only include that disposable image in a package. Download the Windows workflow artifact from the same commit and verify its SHA-256 digest against the one shown by GitHub Actions.
+
+```sh
+python3 scripts/package.py --artifact build/Reclaim-Windows-x64.zip Reclaim-0.1.0-Windows-x64.zip
+```
+
+For a local build with both executables already in build, omit the artifact option. Packaging creates a new ZIP and verifies every archived file.
+
 ## Licence
 
 [MIT](LICENSE)
