@@ -35,6 +35,8 @@ priv fn run() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError
     let size = std.num.parse_u64(a[1]) ?? 0
     let base = std.num.parse_u64(a[2]) ?? size
     if size > 9007199254740992 || base >= size || size - base < 512 { return 2 }
+    if a[0] == "deep" || a[0] == "volumes" { return deep(base, size, a[0] == "volumes")? }
+    if a[0] != "quick" { return 2 }
     let boot = read_block(base, 512)?
     let .Some(v) = volume(boot, base, size) else { return 3 }
     quick(v)?
