@@ -1,0 +1,5 @@
+Package {
+    name: "reclaim"
+    version: "0.1.0"
+    entry: "reclaim.main"
+}

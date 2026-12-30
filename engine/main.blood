@@ -1,0 +1,53 @@
+namespace reclaim
+
+// The scanner has no file or device handles. The host answers bounded reads
+// on stdin and keeps sole ownership of the read-only source.
+priv fn line(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$s\n")?
+}
+
+priv fn read_block(at: u64, n: u64) -> Vec<u8> needs { std.sys.Stdio } fails { std.sys.IoError } {
+    line("R\t$at\t$n")?
+    let b = std.bytes.Bytes.with_capacity(n)
+    while b.len() < n {
+        if std.sys.Stdio.read_in(mut b)? == 0 { fail std.sys.io(.Invalid, "short read") }
+    }
+    if b.len() != n { fail std.sys.io(.Invalid, "oversized response") }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn le(b: [u8], p: u64, n: u64) -> u64 {
+    if n > 8 || p > b.len || n > b.len - p { return 0 }
+    let v: u64 = 0
+    for i in 0..n { v = v * 256 + b[p + n - 1 - i].to_u64() }
+    v
+}
+
+priv fn tag(b: [u8], p: u64, s: str) -> bool {
+    if p > b.len || s.len() > b.len - p { return false }
+    for i in 0..s.len() { if b[p + i] != s.byte(i) { return false } }
+    true
+}
+
+priv fn run() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let a = std.os.args()
+    if a.len() != 3 { return 2 }
+    let size = std.num.parse_u64(a[1]) ?? 0
+    let base = std.num.parse_u64(a[2]) ?? size
+    if size > 9007199254740992 || base >= size || size - base < 512 { return 2 }
+    let boot = read_block(base, 512)?
+    if !tag(boot, 3, "NTFS    ") { return 3 }
+    line("V\t$base\t${le(boot, 11, 2)}")?
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    run() ?? 4
+}
+
+test "little endian and bounded reads" {
+    let b: Vec<u8> = [1, 2, 3, 4]
+    assert le(b, 1, 2) == 770
+    assert le(b, 3, 2) == 0
+    assert !tag(b, 4, "abc")
+}
